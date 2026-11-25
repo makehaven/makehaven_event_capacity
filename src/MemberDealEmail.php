@@ -25,6 +25,25 @@ class MemberDealEmail {
   public const DEFAULT_INTRO = "This class is running either way, and we would rather see the last seats filled. As a member on the Last-Minute Class Seats list, you can take [discount]% off.";
 
   /**
+   * Postmark labels for one deal email (JR, 2026-11-24).
+   *
+   * Postmark files the email under the tag and shows the metadata on each
+   * message, so its dashboard reports delivered, opened and clicked for deal
+   * emails apart from every other site email. A preview is tagged separately
+   * so staff tests do not count.
+   */
+  public static function postmarkHeaders(string $code, int $event_id, int $contact_id = 0): array {
+    $headers = [
+      'X-PM-Tag' => $code === 'PREVIEW' ? 'member-deal-preview' : 'member-deal',
+      'X-PM-Metadata-event' => (string) $event_id,
+    ];
+    if ($contact_id > 0) {
+      $headers['X-PM-Metadata-contact'] = (string) $contact_id;
+    }
+    return $headers;
+  }
+
+  /**
    * Formats a dollar amount: $67, or $78.50.
    */
   public static function money(float $amount): string {

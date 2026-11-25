@@ -339,6 +339,7 @@ class SeatFillService {
       'discount' => $discount,
       'seats' => $seats,
       'code' => $code,
+      'event_id' => $id,
       'register_url' => $base . '/civicrm/event/register?reset=1&id=' . $id . '&discountcode=' . $code,
       'event_url' => $base . '/civicrm/event/info?reset=1&id=' . $id,
       'image_url' => $this->imageUrl($id),
@@ -497,6 +498,7 @@ class SeatFillService {
     foreach ($recipients as $r) {
       $params['first_name'] = $r['first_name'] ?: 'there';
       $params['leave_url'] = $this->baseUrl() . '/last-minute-seats/leave/' . $r['contact_id'] . '/' . self::leaveToken((int) $r['contact_id']);
+      $params['contact_id'] = (int) $r['contact_id'];
       $result = $this->mailManager->mail('makehaven_event_capacity', 'member_deal', $r['email'], 'en', $params);
       if (!empty($result['result'])) {
         $sent++;

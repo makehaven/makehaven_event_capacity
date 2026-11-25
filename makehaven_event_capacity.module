@@ -217,6 +217,12 @@ function _makehaven_event_capacity_configure_display($bundle, $field_name, array
       ]);
       // HTML: plain text showed Postmark's long tracking URLs in the body.
       $message['headers']['Content-Type'] = 'text/html; charset=UTF-8';
+      // Postmark labels: deal emails get their own row in its dashboard.
+      $message['headers'] = \Drupal\makehaven_event_capacity\MemberDealEmail::postmarkHeaders(
+        (string) ($params['code'] ?? ''),
+        (int) ($params['event_id'] ?? 0),
+        (int) ($params['contact_id'] ?? 0),
+      ) + $message['headers'];
       $message['body'][] = \Drupal\Core\Render\Markup::create(\Drupal\makehaven_event_capacity\MemberDealEmail::html($params));
       return;
     }

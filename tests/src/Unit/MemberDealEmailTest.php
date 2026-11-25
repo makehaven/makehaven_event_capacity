@@ -66,4 +66,17 @@ class MemberDealEmailTest extends UnitTestCase {
     $this->assertSame('$78.50', MemberDealEmail::money(78.5));
   }
 
+  /**
+   * @covers ::postmarkHeaders
+   */
+  public function testPostmarkTagsDealsAndKeepsPreviewsApart(): void {
+    $h = MemberDealEmail::postmarkHeaders('LASTSEATABCDE', 783, 841);
+    $this->assertSame('member-deal', $h['X-PM-Tag']);
+    $this->assertSame('783', $h['X-PM-Metadata-event']);
+    $this->assertSame('841', $h['X-PM-Metadata-contact']);
+    $p = MemberDealEmail::postmarkHeaders('PREVIEW', 783);
+    $this->assertSame('member-deal-preview', $p['X-PM-Tag'], 'Staff tests are not counted as deals.');
+    $this->assertArrayNotHasKey('X-PM-Metadata-contact', $p);
+  }
+
 }
