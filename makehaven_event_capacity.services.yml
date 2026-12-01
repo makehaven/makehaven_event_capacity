@@ -34,3 +34,13 @@ services:
   logger.channel.makehaven_event_capacity:
     parent: logger.channel_base
     arguments: ['makehaven_event_capacity']
+
+  makehaven_event_capacity.failed_payment:
+    class: \Drupal\makehaven_event_capacity\FailedPaymentRegistration
+    arguments:
+      - '@config.factory'
+      - '@state'
+      - '@plugin.manager.mail'
+      - '@datetime.time'
+      - '@logger.factory'
+      - '@civicrm'

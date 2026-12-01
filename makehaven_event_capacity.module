@@ -28,6 +28,21 @@ function makehaven_event_capacity_civicrm_post($op, $objectName, $objectId, &$ob
     }
   }
 
+  // A declined card leaves the registration Registered; release the seat.
+  // Stripe's charge.failed webhook and core's failPayment() both set Failed
+  // through the BAO, so this fires for either path.
+  if ($objectName === 'Contribution' && in_array($op, ['create', 'edit'], TRUE) && is_object($objectRef)
+    && isset($objectRef->contribution_status_id) && $objectId) {
+    $failed = \CRM_Core_PseudoConstant::getKey('CRM_Contribute_BAO_Contribution', 'contribution_status_id', 'Failed');
+    if ($failed && (int) $objectRef->contribution_status_id === (int) $failed) {
+      $queued = &drupal_static('_makehaven_event_capacity_failed_contributions', []);
+      if (empty($queued[$objectId])) {
+        $queued[$objectId] = TRUE;
+        drupal_register_shutdown_function('_makehaven_event_capacity_failed_payment', (int) $objectId);
+      }
+    }
+  }
+
   // Also listen for Event changes (capacity change).
   if ($objectName === 'Event' && in_array($op, ['create', 'edit'])) {
     // Check if we are currently updating this event to prevent recursion.
@@ -46,6 +61,38 @@ function makehaven_event_capacity_civicrm_post($op, $objectName, $objectId, &$ob
  */
 function _makehaven_event_capacity_shutdown_update($event_id) {
   \Drupal::service('makehaven_event_capacity.updater')->updateEvent($event_id);
+}
+
+/**
+ * Shutdown function: cancel registrations a failed payment left holding seats.
+ *
+ * Runs after the webhook or form has committed, and reads the contribution
+ * again, so a rolled-back status change does nothing.
+ */
+function _makehaven_event_capacity_failed_payment(int $contribution_id) {
+  // At shutdown the request has left the stack, and CiviCRM building a URL
+  // while saving the participant then fails with "getBasePath() on null"
+  // (same as makerspace_user_links AssignmentNotifier). Stand one in.
+  $stack = \Drupal::requestStack();
+  $pushed = FALSE;
+  if (!$stack->getCurrentRequest()) {
+    $stack->push(\Symfony\Component\HttpFoundation\Request::create(($GLOBALS['base_url'] ?? '') ?: 'https://www.makehaven.org'));
+    $pushed = TRUE;
+  }
+  try {
+    \Drupal::service('makehaven_event_capacity.failed_payment')->handleFailedContribution($contribution_id);
+  }
+  catch (\Throwable $e) {
+    \Drupal::logger('makehaven_event_capacity')->error('Failed card payment @c: seat release failed: @m', [
+      '@c' => $contribution_id,
+      '@m' => $e->getMessage(),
+    ]);
+  }
+  finally {
+    if ($pushed) {
+      $stack->pop();
+    }
+  }
 }
 
 /**
@@ -194,6 +241,14 @@ function _makehaven_event_capacity_configure_display($bundle, $field_name, array
       \Drupal::logger('makehaven_event_capacity')->error('Member deal run failed: @m', ['@m' => $e->getMessage()]);
     }
 
+    // Tell events@ about registrations a declined card cancelled an hour ago.
+    try {
+      \Drupal::service('makehaven_event_capacity.failed_payment')->sendDueNotices();
+    }
+    catch (\Throwable $e) {
+      \Drupal::logger('makehaven_event_capacity')->error('Failed card payment notices failed: @m', ['@m' => $e->getMessage()]);
+    }
+
   }
 
   
@@ -224,6 +279,24 @@ function _makehaven_event_capacity_configure_display($bundle, $field_name, array
         (int) ($params['contact_id'] ?? 0),
       ) + $message['headers'];
       $message['body'][] = \Drupal\Core\Render\Markup::create(\Drupal\makehaven_event_capacity\MemberDealEmail::html($params));
+      return;
+    }
+
+    if ($key === 'failed_payment_registration') {
+      // Plain strings: t() with @ would put "&amp;" into a plain-text email.
+      $title = (string) ($params['event_title'] ?? '');
+      $message['subject'] = sprintf('Card declined: registration for %s cancelled', $title);
+      $message['body'][] = sprintf('A card payment of %s for "%s" (%s) was declined: %s.',
+        (string) ($params['amount'] ?? ''),
+        $title,
+        (string) ($params['event_date'] ?? ''),
+        rtrim((string) ($params['reason'] ?? ''), '.')
+      );
+      $message['body'][] = 'The registration was cancelled automatically, so the seat is open and no door code is active. They saw "Your card was declined" on the form and have not registered again in the hour since. Nothing else was sent to them.';
+      foreach ((array) ($params['people'] ?? []) as $line) {
+        $message['body'][] = (string) $line;
+      }
+      $message['body'][] = 'Everyone registered for the class: ' . (string) ($params['event_link'] ?? '');
       return;
     }
 

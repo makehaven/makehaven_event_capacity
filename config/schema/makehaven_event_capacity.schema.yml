@@ -37,6 +37,9 @@ makehaven_event_capacity.settings:
     seat_fill_include_gems:
       type: boolean
       label: 'Also apply to GEMS cohorts (Program events titled GEMS)'
+    failed_payment_notification_email:
+      type: string
+      label: 'Who is told when a declined card cancels a class registration (default events@makehaven.org)'
     seat_fill_run_threshold:
       type: integer
       label: 'Percent of seats sold to attendees for a class to count as running'
