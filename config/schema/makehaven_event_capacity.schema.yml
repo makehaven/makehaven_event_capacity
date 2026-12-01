@@ -110,3 +110,12 @@ field.formatter.settings.makehaven_event_marketing_message:
     message_at_risk:
       type: label
       label: 'At risk message'
+    self_cancel_refund_enabled:
+      type: boolean
+      label: 'Refund self-service cancellations made in time automatically'
+    self_cancel_refund_hours:
+      type: integer
+      label: 'Hours before the start that a self-service cancellation still gets a refund'
+    self_cancel_refund_email:
+      type: string
+      label: 'Who sends refunds that cannot be automatic (default events@makehaven.org)'

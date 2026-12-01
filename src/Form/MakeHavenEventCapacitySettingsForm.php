@@ -235,6 +235,30 @@ class MakeHavenEventCapacitySettingsForm extends ConfigFormBase {
       '#description' => $this->t('The paragraph under the greeting. Plain text; tokens [discount], [seats], [event_title]. The photo, date, price, button, code and stop link are added around it. Preview: drush mh-deal-preview EVENT_ID you@example.org'),
     ];
 
+    $form['self_cancel_refund'] = [
+      '#type' => 'details',
+      '#title' => $this->t('Refunds when people cancel'),
+      '#open' => TRUE,
+      '#description' => $this->t('When someone cancels with the self-service link in their confirmation email, in time under the <a href=":policy">event policy</a>, a single card payment is refunded through Stripe straight away. Anything else in time (pay later, cash, a group registration, a gift card) is emailed to staff to refund. Staff cancellations are never refunded automatically.', [':policy' => \Drupal\makehaven_event_capacity\SelfCancelRefund::POLICY_PATH]),
+    ];
+    $form['self_cancel_refund']['self_cancel_refund_enabled'] = [
+      '#type' => 'checkbox',
+      '#title' => $this->t('Refund self-service cancellations automatically'),
+      '#default_value' => (bool) $config->get('self_cancel_refund_enabled'),
+    ];
+    $form['self_cancel_refund']['self_cancel_refund_hours'] = [
+      '#type' => 'number',
+      '#title' => $this->t('Hours before the start that still get a refund'),
+      '#min' => 0,
+      '#default_value' => $config->get('self_cancel_refund_hours') ?? \Drupal\makehaven_event_capacity\SelfCancelRefund::DEFAULT_HOURS,
+      '#description' => $this->t('Keep this the same as the event policy page.'),
+    ];
+    $form['self_cancel_refund']['self_cancel_refund_email'] = [
+      '#type' => 'email',
+      '#title' => $this->t('Who sends the refunds that cannot be automatic'),
+      '#default_value' => $config->get('self_cancel_refund_email') ?: \Drupal\makehaven_event_capacity\SelfCancelRefund::DEFAULT_TO,
+    ];
+
     return parent::buildForm($form, $form_state);
   }
 
@@ -263,6 +287,9 @@ class MakeHavenEventCapacitySettingsForm extends ConfigFormBase {
       ->set('member_deal_discount', (int) $form_state->getValue('member_deal_discount'))
       ->set('member_deal_subject', (string) $form_state->getValue('member_deal_subject'))
       ->set('member_deal_body', (string) $form_state->getValue('member_deal_body'))
+      ->set('self_cancel_refund_enabled', (bool) $form_state->getValue('self_cancel_refund_enabled'))
+      ->set('self_cancel_refund_hours', (int) $form_state->getValue('self_cancel_refund_hours'))
+      ->set('self_cancel_refund_email', trim((string) $form_state->getValue('self_cancel_refund_email')))
       ->save();
 
     parent::submitForm($form, $form_state);

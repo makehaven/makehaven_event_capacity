@@ -282,6 +282,25 @@ function _makehaven_event_capacity_configure_display($bundle, $field_name, array
       return;
     }
 
+    if ($key === 'self_cancel_refund_staff') {
+      // Plain strings: t() with @ would put "&amp;" into a plain-text email.
+      $message['subject'] = sprintf('Refund to send: %s cancelled "%s"', (string) ($params['name'] ?? ''), (string) ($params['event_title'] ?? ''));
+      $message['body'][] = sprintf('%s%s cancelled "%s" (%s) with the self-service link more than %d hours before the start, so the event policy gives them a full refund of %s.',
+        (string) ($params['name'] ?? ''),
+        !empty($params['email']) ? ' (' . $params['email'] . ')' : '',
+        (string) ($params['event_title'] ?? ''),
+        (string) ($params['event_date'] ?? ''),
+        (int) ($params['hours'] ?? 72),
+        (string) ($params['amount'] ?? '')
+      );
+      $message['body'][] = sprintf('It could not be refunded automatically: %s. Please send the refund and let them know; they were told we would.', rtrim((string) ($params['reason'] ?? ''), '.'));
+      $message['body'][] = 'Registration: ' . (string) ($params['link'] ?? '');
+      if (!empty($params['contribution_link'])) {
+        $message['body'][] = 'Payment: ' . $params['contribution_link'];
+      }
+      return;
+    }
+
     if ($key === 'failed_payment_registration') {
       // Plain strings: t() with @ would put "&amp;" into a plain-text email.
       $title = (string) ($params['event_title'] ?? '');
@@ -447,6 +466,10 @@ const MAKEHAVEN_EVENT_CAPACITY_JOIN_URL = '/join';
  * for member-only events when the visitor is not a member.
  */
 function makehaven_event_capacity_civicrm_buildForm($formName, &$form) {
+  if ($formName === 'CRM_Event_Form_SelfSvcUpdate') {
+    _makehaven_event_capacity_self_cancel_notice($form);
+    return;
+  }
   if ($formName !== 'CRM_Event_Form_Registration_Register') {
     return;
   }
@@ -505,6 +528,22 @@ function _makehaven_event_capacity_members_only_notice(int $event_id): string {
  * by hook_civicrm_buildForm() above.
  */
 function makehaven_event_capacity_civicrm_validateForm($formName, &$fields, &$files, &$form, &$errors) {
+  // Self-service cancel submitted ("2" is Cancel): note what the refund
+  // should be before core cancels the registration and redirects.
+  if ($formName === 'CRM_Event_Form_SelfSvcUpdate') {
+    if (!$errors && (string) ($fields['action'] ?? '') === '2' && !_makehaven_event_capacity_self_svc_is_backoffice($form)) {
+      $pid = (int) $form->get('pid');
+      if ($pid) {
+        try {
+          \Drupal::service('makehaven_event_capacity.self_cancel_refund')->expectCancellation($pid);
+        }
+        catch (\Throwable $e) {
+          \Drupal::logger('makehaven_event_capacity')->error('Self-service refund check failed for participant @p: @m', ['@p' => $pid, '@m' => $e->getMessage()]);
+        }
+      }
+    }
+    return;
+  }
   if ($formName !== 'CRM_Event_Form_Registration_Register') {
     return;
   }
@@ -619,4 +658,91 @@ function _makehaven_event_capacity_member_deal_default(string $which): string {
     return 'Half-price seat tomorrow: [event_title]';
   }
   return \Drupal\makehaven_event_capacity\MemberDealEmail::DEFAULT_INTRO;
+}
+
+/**
+ * Whether the self-service form was opened by staff ("Cancel or Transfer").
+ *
+ * Mirrors core's own test in CRM_Event_Form_SelfSvcUpdate::preProcess();
+ * the form keeps the request value in its session.
+ */
+function _makehaven_event_capacity_self_svc_is_backoffice($form): bool {
+  return (bool) $form->get('is_backoffice') && CRM_Core_Permission::check('edit event participants');
+}
+
+/**
+ * Tells the person on the cancel screen whether they will get a refund.
+ */
+function _makehaven_event_capacity_self_cancel_notice($form): void {
+  if (_makehaven_event_capacity_self_svc_is_backoffice($form)) {
+    return;
+  }
+  $pid = (int) $form->get('pid');
+  if (!$pid) {
+    return;
+  }
+  try {
+    $markup = \Drupal::service('makehaven_event_capacity.self_cancel_refund')->noticeFor($pid);
+  }
+  catch (\Throwable $e) {
+    \Drupal::logger('makehaven_event_capacity')->error('Self-service refund notice failed for participant @p: @m', ['@p' => $pid, '@m' => $e->getMessage()]);
+    return;
+  }
+  if ($markup) {
+    CRM_Core_Region::instance('form-top')->add(['markup' => $markup, 'weight' => -100]);
+  }
+}
+
+/**
+ * Implements hook_civicrm_postCommit().
+ *
+ * Refunds a self-service cancellation once the Cancelled status is committed.
+ * Runs inside core's cancelParticipant(), before the cancellation email goes
+ * out, so the email can say the refund was sent.
+ */
+function makehaven_event_capacity_civicrm_postCommit($op, $objectName, $objectId, $objectRef = NULL) {
+  if ($objectName !== 'Participant' || $op !== 'edit' || !$objectId) {
+    return;
+  }
+  $service = \Drupal::service('makehaven_event_capacity.self_cancel_refund');
+  if (!$service->isPending((int) $objectId)) {
+    return;
+  }
+  try {
+    $service->afterCancellation((int) $objectId);
+  }
+  catch (\Throwable $e) {
+    \Drupal::logger('makehaven_event_capacity')->error('Self-service refund failed for participant @p: @m', ['@p' => $objectId, '@m' => $e->getMessage()]);
+  }
+}
+
+/**
+ * Implements hook_civicrm_alterMailParams().
+ *
+ * Adds the refund line to the cancellation email sent in the same request.
+ */
+function makehaven_event_capacity_civicrm_alterMailParams(array &$params, $context = NULL): void {
+  if ($context !== 'singleEmail' || ($params['workflow'] ?? '') !== 'participant_cancelled') {
+    return;
+  }
+  // By send time WorkflowMessage has moved modelProps into tokenContext.
+  $pid = (int) ($params['tokenContext']['participantId'] ?? $params['modelProps']['participantID'] ?? 0);
+  if (!$pid) {
+    return;
+  }
+  $result = \Drupal::service('makehaven_event_capacity.self_cancel_refund')->result($pid);
+  if (!$result) {
+    return;
+  }
+  $line = \Drupal\makehaven_event_capacity\SelfCancelRefund::emailLine($result);
+  if (!empty($params['html'])) {
+    // A callback, not a replacement string: "$25.00" would be read as a
+    // backreference and print ".00".
+    $params['html'] = preg_match('~<body[^>]*>~i', $params['html'])
+      ? preg_replace_callback('~<body[^>]*>~i', static fn(array $m): string => $m[0] . $line['html'], $params['html'], 1)
+      : $line['html'] . $params['html'];
+  }
+  if (!empty($params['text'])) {
+    $params['text'] = $line['text'] . "\n\n" . $params['text'];
+  }
 }

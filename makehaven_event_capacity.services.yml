@@ -44,3 +44,12 @@ services:
       - '@datetime.time'
       - '@logger.factory'
       - '@civicrm'
+
+  makehaven_event_capacity.self_cancel_refund:
+    class: \Drupal\makehaven_event_capacity\SelfCancelRefund
+    arguments:
+      - '@config.factory'
+      - '@plugin.manager.mail'
+      - '@datetime.time'
+      - '@logger.factory'
+      - '@civicrm'
