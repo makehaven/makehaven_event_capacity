@@ -40,3 +40,15 @@ makehaven_event_capacity.member_deals_leave_legacy:
   requirements:
     _access: 'TRUE'
     contact_id: \d+
+
+# Staff: cancel a class and refund everyone (?event=ID). Linked from the
+# low-enrollment warning email and the Manage Events list.
+makehaven_event_capacity.cancel_class:
+  path: '/admin/makerspace/class-cancel'
+  defaults:
+    _form: '\Drupal\makehaven_event_capacity\Form\CancelClassForm'
+    _title: 'Cancel a class'
+  requirements:
+    _permission: 'edit all events'
+  options:
+    _admin_route: TRUE

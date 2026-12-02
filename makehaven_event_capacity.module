@@ -282,6 +282,46 @@ function _makehaven_event_capacity_configure_display($bundle, $field_name, array
       return;
     }
 
+    if ($key === 'class_cancelled') {
+      $h = static fn($v): string => htmlspecialchars((string) $v, ENT_QUOTES);
+      $message['subject'] = sprintf('Cancelled: %s on %s', (string) ($params['event_title'] ?? ''), (string) ($params['event_date'] ?? ''));
+      $message['headers']['Content-Type'] = 'text/html; charset=UTF-8';
+      $message['headers']['Reply-To'] = \Drupal\makehaven_event_capacity\SelfCancelRefund::DEFAULT_TO;
+      $html = '<p>Hi ' . $h($params['first_name'] ?? 'there') . ',</p>'
+        . '<p>We are sorry: we have had to cancel <strong>' . $h($params['event_title'] ?? '') . '</strong> on ' . $h($params['event_date'] ?? '') . '. ' . $h($params['message'] ?? '') . '</p>';
+      if (!empty($params['money'])) {
+        $html .= '<p><strong>' . $h($params['money']) . '</strong></p>';
+      }
+      $html .= '<p>We hope to see you at another class: <a href="' . $h($params['events_link'] ?? '') . '">see what is coming up</a>. If you would rather move to another date of this class, just reply to this email.</p>'
+        . '<p>MakeHaven Events</p>';
+      $message['body'][] = \Drupal\Core\Render\Markup::create($html);
+      return;
+    }
+
+    if ($key === 'class_cancelled_staff') {
+      $lines = (array) ($params['lines'] ?? []);
+      $message['subject'] = sprintf('Class cancelled: %s (%s)%s', (string) ($params['event_title'] ?? ''), (string) ($params['event_date'] ?? ''), !empty($lines['staff']) || !empty($lines['failed']) ? ' - refunds to send' : '');
+      $message['body'][] = sprintf('"%s" on %s was cancelled from the website.%s Message to registrants: %s',
+        (string) ($params['event_title'] ?? ''),
+        (string) ($params['event_date'] ?? ''),
+        !empty($params['closed']) ? ' The class is off the website.' : ' The class is still on the website.',
+        (string) ($params['message'] ?? '')
+      );
+      $sections = [
+        'failed' => 'Could not be cancelled, please do by hand:',
+        'staff' => 'Refunds to send by hand:',
+        'refunded' => 'Refunded to the card automatically:',
+        'cancelled' => 'Nothing paid:',
+      ];
+      foreach ($sections as $k => $heading) {
+        if (!empty($lines[$k])) {
+          $message['body'][] = $heading . "\n- " . implode("\n- ", array_map('strval', $lines[$k]));
+        }
+      }
+      $message['body'][] = 'Registrations: ' . (string) ($params['event_link'] ?? '');
+      return;
+    }
+
     if ($key === 'self_cancel_refund_staff') {
       // Plain strings: t() with @ would put "&amp;" into a plain-text email.
       $message['subject'] = sprintf('Refund to send: %s cancelled "%s"', (string) ($params['name'] ?? ''), (string) ($params['event_title'] ?? ''));
@@ -343,6 +383,10 @@ function _makehaven_event_capacity_configure_display($bundle, $field_name, array
       $message['body'][] = t('Start Date: @date', ['@date' => (string) ($params['start_date'] ?? '')]);
 
       $message['body'][] = t('Link: @url', ['@url' => (string) ($params['link'] ?? '')]);
+
+      if (!empty($params['cancel_link'])) {
+        $message['body'][] = 'If it is not going to run, cancel it and refund everyone in one step: ' . (string) $params['cancel_link'];
+      }
 
     }
 
@@ -745,4 +789,26 @@ function makehaven_event_capacity_civicrm_alterMailParams(array &$params, $conte
   if (!empty($params['text'])) {
     $params['text'] = $line['text'] . "\n\n" . $params['text'];
   }
+}
+
+/**
+ * Implements hook_civicrm_links().
+ *
+ * Adds "Cancel class and refund everyone" to each event's links on Manage
+ * Events, for staff who may edit events.
+ */
+function makehaven_event_capacity_civicrm_links($op, $objectName, $objectId, &$links, &$mask, &$values) {
+  if ($op !== 'event.manage.eventlinks' || $objectName !== 'Event' || !$objectId) {
+    return;
+  }
+  if (!\Drupal::currentUser()->hasPermission('edit all events')) {
+    return;
+  }
+  $links[] = [
+    'name' => ts('Cancel class and refund everyone'),
+    'title' => ts('Cancel class and refund everyone'),
+    'url' => \Drupal\Core\Url::fromRoute('makehaven_event_capacity.cancel_class', [], ['query' => ['event' => (int) $objectId]])->toString(),
+    'qs' => '',
+    'weight' => 100,
+  ];
 }

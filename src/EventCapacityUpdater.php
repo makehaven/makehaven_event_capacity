@@ -553,6 +553,7 @@ class EventCapacityUpdater {
       'hours' => (string) (int) ($config->get('marketing_notification_hours') ?? 48),
       'start_date' => (string) $start_date_str,
       'link' => $base_url . $entity->toUrl('canonical')->toString(),
+      'cancel_link' => $base_url . '/admin/makerspace/class-cancel?event=' . (int) $entity->id(),
     ];
     $result = $this->mailManager->mail('makehaven_event_capacity', 'low_capacity_warning', $to, 'en', $params);
 

@@ -89,6 +89,8 @@ class SelfCancelRefund {
    *   - payments (array): each ['amount' => float, 'trxn_id' => string,
    *     'can_refund' => bool], positive payments only.
    *   - refunded (float): refunds already recorded (as a positive number).
+   *   - contribution_count (int, optional): contributions linked to the
+   *     registration; more than one goes to staff.
    *
    * @return array
    *   ['outcome' => one of the constants, 'reason' => string,
@@ -109,6 +111,9 @@ class SelfCancelRefund {
     $staff = static fn(string $why): array => ['outcome' => self::STAFF, 'reason' => $why, 'amount' => $total];
     if ($status !== 'Completed') {
       return $staff('only part of the fee was paid');
+    }
+    if ((int) ($facts['contribution_count'] ?? 1) > 1) {
+      return $staff('the registration has more than one contribution');
     }
     if ((int) ($facts['participant_count'] ?? 0) !== 1) {
       return $staff('one payment covers more than one registration');
@@ -158,6 +163,8 @@ class SelfCancelRefund {
       'participant_count' => 0,
       'payments' => [],
       'refunded' => 0.0,
+      'contribution_count' => 0,
+      'payer_id' => (int) $participant_id,
     ];
 
     // An additional participant has no payment of their own; the person who
@@ -172,8 +179,10 @@ class SelfCancelRefund {
     if (!$contribution_ids) {
       return $facts;
     }
-    if (count($contribution_ids) > 1 || $payer !== $participant_id) {
-      // Several payments, or a group: let decide() route it to staff.
+    $facts['contribution_count'] = count($contribution_ids);
+    $facts['payer_id'] = $payer;
+    if ($payer !== $participant_id) {
+      // An additional participant cancelling alone: part of a group payment.
       $facts['participant_count'] = 2;
     }
     $cid = $contribution_ids[0];

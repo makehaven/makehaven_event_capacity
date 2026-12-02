@@ -53,3 +53,14 @@ services:
       - '@datetime.time'
       - '@logger.factory'
       - '@civicrm'
+
+  makehaven_event_capacity.class_cancellation:
+    class: \Drupal\makehaven_event_capacity\ClassCancellation
+    arguments:
+      - '@makehaven_event_capacity.self_cancel_refund'
+      - '@config.factory'
+      - '@plugin.manager.mail'
+      - '@logger.factory'
+      - '@civicrm'
+      - '@database'
+      - '@entity_type.manager'

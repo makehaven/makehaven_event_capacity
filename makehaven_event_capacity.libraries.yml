@@ -2,3 +2,10 @@ last_minute_seats:
   css:
     theme:
       css/last-minute-seats.css: {}
+
+cancel_class:
+  js:
+    js/cancel-class.js: {}
+  dependencies:
+    - core/drupal
+    - core/once
